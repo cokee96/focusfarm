@@ -1,0 +1,10 @@
+{
+  "name": "screen-lock-detector",
+  "version": "1.0.0",
+  "description": "Detects screen lock vs app switch on Android",
+  "main": "./src/index",
+  "types": "./src/index",
+  "peerDependencies": {
+    "expo": "*"
+  }
+}
