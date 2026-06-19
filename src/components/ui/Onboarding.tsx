@@ -6,6 +6,8 @@ import {
 import { usePlayerStore } from '../../store/playerStore';
 
 const { width: SCREEN_W } = Dimensions.get('window');
+const CARD_PADDING = 24;
+const PAGE_W = SCREEN_W * 0.85 - CARD_PADDING * 2;
 
 const PAGES = [
   {
@@ -48,7 +50,7 @@ export function Onboarding({ onDone }: OnboardingProps) {
 
   const goTo = (index: number) => {
     setPage(index);
-    scrollRef.current?.scrollTo({ x: index * SCREEN_W, animated: true });
+    scrollRef.current?.scrollTo({ x: index * PAGE_W, animated: true });
   };
 
   const handleNext = () => {
@@ -83,10 +85,10 @@ export function Onboarding({ onDone }: OnboardingProps) {
             pagingEnabled
             scrollEnabled={false}
             showsHorizontalScrollIndicator={false}
-            style={{ width: SCREEN_W * 0.85 }}
+            style={{ width: PAGE_W }}
           >
             {PAGES.map((p, i) => (
-              <View key={i} style={[styles.page, { width: SCREEN_W * 0.85 }]}>
+              <View key={i} style={[styles.page, { width: PAGE_W }]}>
                 <View style={[styles.pageIcon, { backgroundColor: p.color }]} />
                 <Text style={styles.pageTitle}>{p.title}</Text>
                 <Text style={styles.pageBody}>{p.body}</Text>
