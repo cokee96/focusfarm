@@ -5,7 +5,7 @@ module.exports = {
     name: IS_DEV ? 'FocusFarm Dev' : 'FocusFarm',
     slug: 'focusfarm',
     version: '1.0.0',
-    orientation: 'portrait',
+    orientation: 'default',
     icon: './assets/images/icon.png',
     scheme: IS_DEV ? 'focusfarmdev' : 'focusfarm',
     userInterfaceStyle: 'dark',
