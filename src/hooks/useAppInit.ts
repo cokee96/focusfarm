@@ -8,8 +8,9 @@ import { useBuildingsStore } from '../store/buildingsStore';
 import { useInventoryStore } from '../store/inventoryStore';
 import { useProcessingStore } from '../store/processingStore';
 import { initFeedback } from '../utils/feedback';
+import Constants from 'expo-constants';
 
-const IS_DEV_BUILD = __DEV__ || process.env.EXPO_PUBLIC_ENV === 'development';
+const IS_DEV_BUILD = Constants.expoConfig?.extra?.isDev === true;
 
 export interface AppInitResult {
   coinsEarned: number;

@@ -40,6 +40,7 @@ module.exports = {
     ],
     experiments: { typedRoutes: true },
     extra: {
+      isDev: IS_DEV,
       router: {},
       eas: { projectId: 'd9b2d557-84c8-4154-bedf-6a3e930a5b8e' },
     },

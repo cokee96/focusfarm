@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { View, Image, StyleSheet } from 'react-native';
 import { Tabs } from 'expo-router';
+import Constants from 'expo-constants';
+
+const IS_DEV_BUILD = Constants.expoConfig?.extra?.isDev === true;
 import { TAB_ICONS } from '../src/constants/sprites';
 import { useAppInit } from '../src/hooks/useAppInit';
 import { WelcomeBack } from '../src/components/ui/WelcomeBack';
@@ -77,7 +80,7 @@ export default function RootLayout() {
         />
         <Tabs.Screen
           name="(tabs)/sandbox"
-          options={{ title: 'Debug', href: process.env.EXPO_PUBLIC_ENV === 'development' ? undefined : null, tabBarIcon: ({ focused }) => <TabIcon sprite={TAB_ICONS.debug} focused={focused} /> }}
+          options={{ title: 'Debug', href: IS_DEV_BUILD ? undefined : null, tabBarIcon: ({ focused }) => <TabIcon sprite={TAB_ICONS.debug} focused={focused} /> }}
         />
         <Tabs.Screen name="index" options={{ href: null }} />
         <Tabs.Screen
