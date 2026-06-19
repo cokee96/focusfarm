@@ -22,7 +22,7 @@ export default function RootLayout() {
   const discoverAll = useCatalogStore(s => s.discoverAll);
 
   useEffect(() => {
-    if (__DEV__) {
+    if (IS_DEV_BUILD) {
       unlockAll();
       discoverAll();
     }
