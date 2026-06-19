@@ -77,7 +77,7 @@ export default function RootLayout() {
         />
         <Tabs.Screen
           name="(tabs)/sandbox"
-          options={{ title: 'Debug', href: __DEV__ ? undefined : null, tabBarIcon: ({ focused }) => <TabIcon sprite={TAB_ICONS.debug} focused={focused} /> }}
+          options={{ title: 'Debug', href: process.env.EXPO_PUBLIC_ENV === 'development' ? undefined : null, tabBarIcon: ({ focused }) => <TabIcon sprite={TAB_ICONS.debug} focused={focused} /> }}
         />
         <Tabs.Screen name="index" options={{ href: null }} />
         <Tabs.Screen
