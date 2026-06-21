@@ -70,9 +70,12 @@ export function useFocusTimer() {
   const appStateRef       = useRef<AppStateStatus>(AppState.currentState);
   const inactiveAtRef     = useRef<number | null>(null);
   const targetNotifiedRef = useRef(false);
-  // Android: matar sesión con delay para absorber transiciones transitorias del keyguard.
-  // Al desbloquear, algunos dispositivos disparan background→active→background→active;
-  // ese segundo 'background' llega con pantalla encendida y mataría la sesión en falso.
+  // Android: rastrea si el background actual fue originado por un bloqueo de pantalla.
+  // Si es así, ignoramos cualquier background posterior con pantalla encendida (son parte
+  // del proceso de desbloqueo: keyguard animation, introducir PIN, etc.) hasta que el
+  // app vuelva a 'active'. Solo entonces permitimos que un nuevo background con pantalla
+  // encendida sea considerado como cambio de app.
+  const wasLockedRef        = useRef(false);
   const androidKillTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Accede al store directamente para no capturar referencias que cambian cada render.
@@ -136,8 +139,8 @@ export function useFocusTimer() {
 
       if (Platform.OS === 'android') {
         if (next === 'active') {
-          // El usuario volvió a la app (desbloqueó o canceló el cambio).
-          // Cancelar cualquier kill pendiente — era una transición transitoria del keyguard.
+          // App volvió al primer plano: resetear estado y cancelar cualquier kill pendiente.
+          wasLockedRef.current = false;
           if (androidKillTimerRef.current) {
             clearTimeout(androidKillTimerRef.current);
             androidKillTimerRef.current = null;
@@ -145,21 +148,29 @@ export function useFocusTimer() {
         }
 
         if (next === 'background') {
-          // Si la pantalla está apagada en este momento: es bloqueo → no matar.
-          if (ScreenLockDetector.isScreenGoingOff()) return;
-
-          // Pantalla encendida: puede ser cambio de app real O transición del keyguard
-          // (wake-up del bloqueo causa background→active→background en algunos dispositivos).
-          // Esperamos 500 ms; si antes llega 'active', cancelamos el kill.
-          if (androidKillTimerRef.current) clearTimeout(androidKillTimerRef.current);
-          androidKillTimerRef.current = setTimeout(() => {
-            androidKillTimerRef.current = null;
-            const { isActive: stillActive } = useFocusStore.getState();
-            if (!stillActive) return;
-            // Re-verificar: si ahora la pantalla está apagada era un bloqueo tardío → no matar.
-            if (ScreenLockDetector.isScreenGoingOff()) return;
-            _killActiveSession();
-          }, 500);
+          if (ScreenLockDetector.isScreenGoingOff()) {
+            // Pantalla apagada → bloqueo. Marcar y cancelar cualquier timer existente.
+            // Todos los background posteriores con pantalla encendida (keyguard, PIN, Face ID...)
+            // serán ignorados hasta que el app vuelva a 'active'.
+            wasLockedRef.current = true;
+            if (androidKillTimerRef.current) {
+              clearTimeout(androidKillTimerRef.current);
+              androidKillTimerRef.current = null;
+            }
+          } else if (!wasLockedRef.current) {
+            // Pantalla encendida Y no venimos de un bloqueo → cambio de app real.
+            // 500 ms de gracia por si el usuario vuelve inmediatamente.
+            if (androidKillTimerRef.current) clearTimeout(androidKillTimerRef.current);
+            androidKillTimerRef.current = setTimeout(() => {
+              androidKillTimerRef.current = null;
+              const { isActive: stillActive } = useFocusStore.getState();
+              if (!stillActive) return;
+              // Si el usuario bloqueó mientras esperábamos, no matar.
+              if (ScreenLockDetector.isScreenGoingOff()) return;
+              _killActiveSession();
+            }, 500);
+          }
+          // else: pantalla encendida pero wasLockedRef=true → proceso de desbloqueo → ignorar.
         }
       }
     });
