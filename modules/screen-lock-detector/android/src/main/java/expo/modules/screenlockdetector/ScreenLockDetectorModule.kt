@@ -4,14 +4,15 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.os.SystemClock
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 class ScreenLockDetectorModule : Module() {
 
-  // Timestamp de la última vez que la pantalla se apagó (ms desde boot)
-  private var screenOffAt: Long = -1L
+  // true entre ACTION_SCREEN_OFF y la siguiente llamada a isScreenGoingOff().
+  // Se resetea también con ACTION_SCREEN_ON para evitar falsos positivos si la
+  // pantalla vuelve antes de que AppState notifique 'background'.
+  private var screenIsGoingOff: Boolean = false
   private var receiver: BroadcastReceiver? = null
 
   override fun definition() = ModuleDefinition {
@@ -23,12 +24,16 @@ class ScreenLockDetectorModule : Module() {
 
       receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-          if (intent.action == Intent.ACTION_SCREEN_OFF) {
-            screenOffAt = SystemClock.elapsedRealtime()
+          when (intent.action) {
+            Intent.ACTION_SCREEN_OFF -> screenIsGoingOff = true
+            Intent.ACTION_SCREEN_ON  -> screenIsGoingOff = false
           }
         }
       }
-      val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
+      val filter = IntentFilter().apply {
+        addAction(Intent.ACTION_SCREEN_OFF)
+        addAction(Intent.ACTION_SCREEN_ON)
+      }
       ctx.registerReceiver(receiver, filter)
     }
 
@@ -36,17 +41,15 @@ class ScreenLockDetectorModule : Module() {
       val ctx = appContext.reactContext ?: return@Function
       receiver?.let { ctx.unregisterReceiver(it) }
       receiver = null
-      screenOffAt = -1L
+      screenIsGoingOff = false
     }
 
-    // Devuelve true si la pantalla se apagó en los últimos 600ms.
-    // Ese intervalo cubre el tiempo entre ACTION_SCREEN_OFF y que AppState
-    // notifique 'background', sin margen de falsos positivos.
+    // Devuelve true si la pantalla se está apagando (bloqueo de pantalla).
+    // Usa flag booleano en lugar de umbral de tiempo para ser fiable en todos los dispositivos.
     Function("isScreenGoingOff") {
-      if (screenOffAt < 0) return@Function false
-      val elapsed = SystemClock.elapsedRealtime() - screenOffAt
-      screenOffAt = -1L  // resetear para el siguiente evento
-      elapsed < 600L
+      val result = screenIsGoingOff
+      screenIsGoingOff = false
+      result
     }
   }
 }

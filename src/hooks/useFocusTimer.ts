@@ -59,7 +59,8 @@ async function dismissSessionNotification() {
 }
 
 export function useFocusTimer() {
-  const store = useFocusStore();
+  const isActive = useFocusStore(s => s.isActive);
+  const session  = useFocusStore(s => s.session);
   const tickSession           = useFarmStore(s => s.tickSession);
   const tickGreenhouseSession = useFarmStore(s => s.tickGreenhouseSession);
   const playerLevel = usePlayerStore(s => s.level);
@@ -70,22 +71,25 @@ export function useFocusTimer() {
   const inactiveAtRef    = useRef<number | null>(null);
   const targetNotifiedRef = useRef(false);
 
+  // Accede al store directamente para no capturar referencias que cambian cada render.
+  // Dependencias vacías → función estable → el useEffect de AppState no se re-ejecuta
+  // en cada tick del intervalo (evita stopListening/startListening cada segundo).
   const _killActiveSession = useCallback(() => {
-    const { session } = store;
-    if (session?.activity.type === 'crop' &&
-        session.activity.targetRow !== undefined &&
-        session.activity.targetCol !== undefined) {
-      if (session.activity.isGreenhouse) {
-        killActiveGreenhouseCrop(session.activity.targetRow, session.activity.targetCol);
+    const { session: s } = useFocusStore.getState();
+    if (s?.activity.type === 'crop' &&
+        s.activity.targetRow !== undefined &&
+        s.activity.targetCol !== undefined) {
+      if (s.activity.isGreenhouse) {
+        killActiveGreenhouseCrop(s.activity.targetRow, s.activity.targetCol);
       } else {
-        killActiveCrop(session.activity.targetRow, session.activity.targetCol);
+        killActiveCrop(s.activity.targetRow, s.activity.targetCol);
       }
     }
-    store.killSession();
+    useFocusStore.getState().killSession();
     dismissSessionNotification();
     feedbackSessionFail();
     setIsDead(true);
-  }, [store]);
+  }, []);
 
   // ── AppState: matar solo al cambiar de app, no al bloquear ────────────────
   useEffect(() => {
@@ -97,7 +101,13 @@ export function useFocusTimer() {
       const prev = appStateRef.current;
       appStateRef.current = next;
 
-      if (!store.isActive) return;
+      const { isActive: active, session: currentSession } = useFocusStore.getState();
+      if (!active) return;
+
+      // Periodo de gracia: ignorar cambios de AppState en los primeros 3 segundos
+      // de la sesión. Previene falsos positivos del diálogo de permisos de notificación
+      // en Android 13+ que causa un AppState 'background' momentáneo al inicio.
+      if (currentSession && Date.now() - currentSession.startedAt < 3000) return;
 
       if (Platform.OS === 'ios') {
         // iOS: bloquear → active→inactive (permanece varios segundos) →background
@@ -138,26 +148,27 @@ export function useFocusTimer() {
         ScreenLockDetector.stopListening();
       }
     };
-  }, [store.isActive, _killActiveSession]);
+  }, [isActive, _killActiveSession]);
 
   useEffect(() => {
-    if (!store.isActive && !store.session) {
+    if (!isActive && !session) {
       setIsDead(false);
       setElapsedMs(0);
     }
-  }, [store.isActive, store.session]);
+  }, [isActive, session]);
 
   useEffect(() => {
-    if (store.isActive) {
+    if (isActive) {
       intervalRef.current = setInterval(() => {
-        const ms = store.getElapsedMs();
+        const focusState = useFocusStore.getState();
+        const ms = focusState.getElapsedMs();
         setElapsedMs(ms);
-        const { session } = store;
+        const s = focusState.session;
 
         // Notificar cuando se alcanza el objetivo de tiempo (sólo una vez)
         if (
-          session?.targetDurationMs &&
-          ms >= session.targetDurationMs &&
+          s?.targetDurationMs &&
+          ms >= s.targetDurationMs &&
           !targetNotifiedRef.current
         ) {
           targetNotifiedRef.current = true;
@@ -168,20 +179,20 @@ export function useFocusTimer() {
           };
           if (!IS_EXPO_GO && Notifications) Notifications.scheduleNotificationAsync({
             content: {
-              title: labels[session.activity.type] ?? 'Objetivo alcanzado',
+              title: labels[s.activity.type] ?? 'Objetivo alcanzado',
               body: '¡Ya puedes volver a la app y recoger tus recompensas!',
             },
             trigger: null,
           }).catch(() => {});
         }
 
-        if (session?.activity.type === 'crop' &&
-            session.activity.targetRow !== undefined &&
-            session.activity.targetCol !== undefined) {
-          if (session.activity.isGreenhouse) {
-            tickGreenhouseSession(session.activity.targetRow, session.activity.targetCol, ms);
+        if (s?.activity.type === 'crop' &&
+            s.activity.targetRow !== undefined &&
+            s.activity.targetCol !== undefined) {
+          if (s.activity.isGreenhouse) {
+            tickGreenhouseSession(s.activity.targetRow, s.activity.targetCol, ms);
           } else {
-            tickSession(session.activity.targetRow, session.activity.targetCol, ms);
+            tickSession(s.activity.targetRow, s.activity.targetCol, ms);
           }
         }
       }, TICK_MS);
@@ -189,14 +200,14 @@ export function useFocusTimer() {
       if (intervalRef.current) clearInterval(intervalRef.current);
     }
     return () => { if (intervalRef.current) clearInterval(intervalRef.current); };
-  }, [store.isActive]);
+  }, [isActive]);
 
   const startSession = useCallback(
     (mode: FocusMode, activity: FocusActivity, targetDurationMs?: number) => {
       setIsDead(false);
       setElapsedMs(0);
       targetNotifiedRef.current = false;
-      store.startSession(mode, activity, targetDurationMs);
+      useFocusStore.getState().startSession(mode, activity, targetDurationMs);
       feedbackSessionStart();
 
       const labels: Record<string, string> = {
@@ -205,41 +216,45 @@ export function useFocusTimer() {
       };
       showSessionNotification(labels[activity.type] ?? 'Sesion');
     },
-    [store]
+    []
   );
 
   // endSession only handles the crop case (needs tile coordinates from session).
   // Mine, forest, river rewards are applied by each tab after calling this.
   const endSession = useCallback(() => {
-    const { session } = store;
-    const result = store.completeSession();
+    const focusState = useFocusStore.getState();
+    const s = focusState.session;
+    const result = focusState.completeSession();
     dismissSessionNotification();
     feedbackSessionComplete();
 
-    if (!session || !result.success) return result;
+    if (!s || !result.success) return result;
 
     usePlayerStore.getState().incrementMissionProgress('focus_60', result.elapsedMs);
 
-    if (session.activity.type === 'crop' &&
-        session.activity.targetRow !== undefined &&
-        session.activity.targetCol !== undefined) {
-      if (session.activity.isGreenhouse) {
-        establishGreenhouseCrop(session.activity.targetRow, session.activity.targetCol);
+    if (s.activity.type === 'crop' &&
+        s.activity.targetRow !== undefined &&
+        s.activity.targetCol !== undefined) {
+      if (s.activity.isGreenhouse) {
+        establishGreenhouseCrop(s.activity.targetRow, s.activity.targetCol);
       } else {
-        establishCrop(session.activity.targetRow, session.activity.targetCol);
+        establishCrop(s.activity.targetRow, s.activity.targetCol);
       }
     }
 
     return result;
-  }, [store]);
+  }, []);
+
+  const streak       = useFocusStore(s => s.currentStreak);
+  const todayFocusMs = useFocusStore(s => s.totalFocusMsToday);
 
   return {
-    isActive: store.isActive,
+    isActive,
     isDead,
     elapsedMs,
-    session: store.session,
-    streak: store.currentStreak,
-    todayFocusMs: store.totalFocusMsToday,
+    session,
+    streak,
+    todayFocusMs,
     startSession,
     endSession,
   };
