@@ -67,9 +67,13 @@ export function useFocusTimer() {
   const [elapsedMs, setElapsedMs] = useState(0);
   const [isDead, setIsDead] = useState(false);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const appStateRef      = useRef<AppStateStatus>(AppState.currentState);
-  const inactiveAtRef    = useRef<number | null>(null);
+  const appStateRef       = useRef<AppStateStatus>(AppState.currentState);
+  const inactiveAtRef     = useRef<number | null>(null);
   const targetNotifiedRef = useRef(false);
+  // Android: matar sesión con delay para absorber transiciones transitorias del keyguard.
+  // Al desbloquear, algunos dispositivos disparan background→active→background→active;
+  // ese segundo 'background' llega con pantalla encendida y mataría la sesión en falso.
+  const androidKillTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Accede al store directamente para no capturar referencias que cambian cada render.
   // Dependencias vacías → función estable → el useEffect de AppState no se re-ejecuta
@@ -131,21 +135,40 @@ export function useFocusTimer() {
       }
 
       if (Platform.OS === 'android') {
-        // ACTION_SCREEN_OFF llega al BroadcastReceiver antes de que AppState
-        // notifique 'background' → isScreenGoingOff() detecta si fue bloqueo.
-        if (next === 'background') {
-          const isLock = ScreenLockDetector.isScreenGoingOff();
-          if (!isLock) {
-            _killActiveSession();
+        if (next === 'active') {
+          // El usuario volvió a la app (desbloqueó o canceló el cambio).
+          // Cancelar cualquier kill pendiente — era una transición transitoria del keyguard.
+          if (androidKillTimerRef.current) {
+            clearTimeout(androidKillTimerRef.current);
+            androidKillTimerRef.current = null;
           }
+        }
+
+        if (next === 'background') {
+          // Si la pantalla está apagada en este momento: es bloqueo → no matar.
+          if (ScreenLockDetector.isScreenGoingOff()) return;
+
+          // Pantalla encendida: puede ser cambio de app real O transición del keyguard
+          // (wake-up del bloqueo causa background→active→background en algunos dispositivos).
+          // Esperamos 500 ms; si antes llega 'active', cancelamos el kill.
+          if (androidKillTimerRef.current) clearTimeout(androidKillTimerRef.current);
+          androidKillTimerRef.current = setTimeout(() => {
+            androidKillTimerRef.current = null;
+            const { isActive: stillActive } = useFocusStore.getState();
+            if (!stillActive) return;
+            // Re-verificar: si ahora la pantalla está apagada era un bloqueo tardío → no matar.
+            if (ScreenLockDetector.isScreenGoingOff()) return;
+            _killActiveSession();
+          }, 500);
         }
       }
     });
 
     return () => {
       sub.remove();
-      if (Platform.OS === 'android') {
-        ScreenLockDetector.stopListening();
+      if (androidKillTimerRef.current) {
+        clearTimeout(androidKillTimerRef.current);
+        androidKillTimerRef.current = null;
       }
     };
   }, [isActive, _killActiveSession]);
