@@ -39,3 +39,16 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Build artifacts
+*.apk
+*.aab
+*.ipa
+
+# Claude Code internal files
+.claude/
+CLAUDE.md
+BUGS.md
+PROGRESS.md
+SESSION_STATE.md
+ARQUITECTURA_TECNICA.md
